@@ -77,6 +77,7 @@ public class CorsHandlerTest {
         assertEquals("null", response.headers().get(ACCESS_CONTROL_ALLOW_ORIGIN));
         assertEquals("true", response.headers().get(ACCESS_CONTROL_ALLOW_CREDENTIALS));
         assertNull(response.headers().get(ACCESS_CONTROL_ALLOW_HEADERS));
+        assertEquals(ORIGIN.toString(), response.headers().get(VARY));
         assertTrue(ReferenceCountUtil.release(response));
     }
 
@@ -228,6 +229,7 @@ public class CorsHandlerTest {
         final HttpResponse response = preflightRequest(config, origin, "content-type, xheader1");
         assertEquals("null", response.headers().get(ACCESS_CONTROL_ALLOW_ORIGIN));
         assertEquals("true", response.headers().get(ACCESS_CONTROL_ALLOW_CREDENTIALS));
+        assertEquals(ORIGIN.toString(), response.headers().get(VARY));
         assertTrue(ReferenceCountUtil.release(response));
     }
 
@@ -616,6 +618,45 @@ public class CorsHandlerTest {
 
         final String combined = "accept-encoding, origin";
         assertEquals(Collections.singletonList(combined), varyHeadersFor(config, origin, combined));
+    }
+
+    @Test
+    public void varyHeaderIsSetForRequestWithoutOrigin() {
+        final HttpResponse response = simpleRequest(forOrigin("http://localhost:8888").build(), null);
+        assertNull(response.headers().get(ACCESS_CONTROL_ALLOW_ORIGIN));
+        assertEquals(Collections.singletonList(ORIGIN.toString()), response.headers().getAll(VARY));
+        assertTrue(ReferenceCountUtil.release(response));
+    }
+
+    @Test
+    public void varyHeaderIsSetForNotAllowedOrigin() {
+        final HttpResponse response = simpleRequest(
+                forOrigins("https://localhost:8888").build(), "http://localhost:8888");
+        assertNull(response.headers().get(ACCESS_CONTROL_ALLOW_ORIGIN));
+        assertEquals(Collections.singletonList(ORIGIN.toString()), response.headers().getAll(VARY));
+        assertTrue(ReferenceCountUtil.release(response));
+    }
+
+    @Test
+    public void varyHeaderIsSetForRequestWithoutOriginWithMultipleConfigs() {
+        final List<CorsConfig> configs = Arrays.asList(
+                forOrigin("http://host1").disable().build(),
+                forOrigin("http://host2").build());
+        final EmbeddedChannel channel = new EmbeddedChannel(new CorsHandler(configs, false), new EchoHandler());
+        assertFalse(channel.writeInbound(createHttpRequest(GET)));
+        final HttpResponse response = channel.readOutbound();
+        assertNull(response.headers().get(ACCESS_CONTROL_ALLOW_ORIGIN));
+        assertEquals(Collections.singletonList(ORIGIN.toString()), response.headers().getAll(VARY));
+        assertTrue(ReferenceCountUtil.release(response));
+        assertFalse(channel.finish());
+    }
+
+    @Test
+    public void varyHeaderIsNotSetWhenCorsSupportDisabled() {
+        final HttpResponse response = simpleRequest(forAnyOrigin().disable().build(), "http://localhost:7777");
+        assertNull(response.headers().get(ACCESS_CONTROL_ALLOW_ORIGIN));
+        assertNull(response.headers().get(VARY));
+        assertTrue(ReferenceCountUtil.release(response));
     }
 
     private static List<String> varyHeadersFor(final CorsConfig config,
